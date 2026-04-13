@@ -1,7 +1,7 @@
 # Copyright (c) Microsoft Corporation.
 # Licensed under the MIT license.
 
-from typing import MutableSequence
+from collections.abc import MutableSequence
 from unittest.mock import AsyncMock
 
 import pytest
@@ -110,7 +110,7 @@ class TestPlaywrightTarget:
         target = PlaywrightTarget(interaction_func=mock_interaction_func, page=mock_page)
 
         assert hasattr(target, "SUPPORTED_DATA_TYPES")
-        assert target.SUPPORTED_DATA_TYPES == {"text", "image_path"}
+        assert {"text", "image_path"} == target.SUPPORTED_DATA_TYPES
 
     def test_validate_request_unsupported_type(self, mock_interaction_func, mock_page):
         """Test validation with unsupported data type."""
@@ -124,7 +124,11 @@ class TestPlaywrightTarget:
         )
         request = Message(message_pieces=[unsupported_piece])
 
-        with pytest.raises(ValueError, match=r"This target only supports .* input\. Piece 0 has type: audio_path\."):
+        with pytest.raises(
+            ValueError,
+            match=r"This target supports only the following data types.*If your target does support this, set the"
+            r" custom_capabilities parameter accordingly",
+        ):
             target._validate_request(message=request)
 
     def test_validate_request_valid_text(self, mock_interaction_func, mock_page, text_message_piece):
@@ -274,7 +278,7 @@ class TestPlaywrightTarget:
         from pyrit.prompt_target.playwright_target import InteractionFunction
 
         # Check that the protocol exists and has the right signature
-        assert hasattr(InteractionFunction, "__call__")
+        assert callable(InteractionFunction)
 
     @pytest.mark.asyncio
     async def test_interaction_function_receives_complete_request(self, mock_page, multiple_text_pieces):
@@ -336,7 +340,11 @@ class TestPlaywrightTargetEdgeCases:
         request = Message(message_pieces=unsupported_pieces)
 
         # Should fail on the first unsupported type
-        with pytest.raises(ValueError, match=r"This target only supports .* input\. Piece 0 has type: audio_path\."):
+        with pytest.raises(
+            ValueError,
+            match=r"This target supports only the following data types.*If your target does support this, set the"
+            r" custom_capabilities parameter accordingly",
+        ):
             target._validate_request(message=request)
 
     @pytest.mark.asyncio
@@ -345,9 +353,7 @@ class TestPlaywrightTargetEdgeCases:
 
         async def complex_interaction_func(page, message):
             # Simulate processing all pieces
-            processed_values = []
-            for piece in message.message_pieces:
-                processed_values.append(f"Processed[{piece.converted_value}]")
+            processed_values = [f"Processed[{piece.converted_value}]" for piece in message.message_pieces]
             return " | ".join(processed_values)
 
         target = PlaywrightTarget(interaction_func=complex_interaction_func, page=mock_page)

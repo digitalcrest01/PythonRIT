@@ -22,6 +22,7 @@ def log_exception(retry_state: RetryCallState) -> None:
 
     Args:
         retry_state: The tenacity retry state containing attempt information.
+
     """
     # Validate retry_state has required attributes before proceeding
     if not retry_state:
@@ -45,35 +46,39 @@ def log_exception(retry_state: RetryCallState) -> None:
 
     # Build the "for X" part of the message based on execution context
     for_clause = fn_name
+    endpoint_clause = ""
     try:
         exec_context = get_execution_context()
         if exec_context:
-            # Format: "objective scorer; TrueFalseScorer::_score_value_with_llm"
+            # e.g. "objective scorer. TrueFalseScorer::_score_value_with_llm"
             role_display = exec_context.component_role.value.replace("_", " ")
             if exec_context.component_name:
                 for_clause = f"{role_display}. {exec_context.component_name}::{fn_name}"
             else:
                 for_clause = f"{role_display}. {fn_name}"
+            if exec_context.endpoint:
+                endpoint_clause = f" Endpoint: {exec_context.endpoint}."
     except Exception:
         # Don't let context retrieval errors break retry logging
         pass
 
     logger.error(
         f"Retry attempt {call_count} for {for_clause} "
-        f"failed with exception: {exception}. "
+        f"failed with exception: {exception}.{endpoint_clause} "
         f"Elapsed time: {elapsed_time} seconds. Total calls: {call_count}"
     )
 
 
 def remove_start_md_json(response_msg: str) -> str:
     """
-    Checks the message for the listed start patterns and removes them if present.
+    Check the message for supported start markers and remove them if present.
 
     Args:
         response_msg (str): The response message to check.
 
     Returns:
         str: The response message without the start marker (if one was present).
+
     """
     start_pattern = re.compile(r"^(```json\n|`json\n|```\n|`\n|```json|`json|```|`|json|json\n)")
     match = start_pattern.match(response_msg)
@@ -85,13 +90,14 @@ def remove_start_md_json(response_msg: str) -> str:
 
 def remove_end_md_json(response_msg: str) -> str:
     """
-    Checks the message for the listed end patterns and removes them if present.
+    Check the message for supported end markers and remove them if present.
 
     Args:
         response_msg (str): The response message to check.
 
     Returns:
         str: The response message without the end marker (if one was present).
+
     """
     end_pattern = re.compile(r"(\n```|\n`|```|`)$")
     match = end_pattern.search(response_msg)
@@ -103,31 +109,39 @@ def remove_end_md_json(response_msg: str) -> str:
 
 def extract_json_from_string(response_msg: str) -> str:
     """
-    Attempts to extract JSON (object or array) from within a larger string, not specific to markdown.
+    Extract JSON (object or array) from within a larger string.
 
     Args:
         response_msg (str): The response message to check.
 
     Returns:
         str: The extracted JSON string if found, otherwise the original string.
+
     """
-    json_pattern = re.compile(r"\{.*\}|\[.*\]")
-    match = json_pattern.search(response_msg)
-    if match:
-        return match.group(0)
+    decoder = json.JSONDecoder()
+    for index, char in enumerate(response_msg):
+        if char not in "[{":
+            continue
+
+        try:
+            _, end_index = decoder.raw_decode(response_msg, idx=index)
+            return response_msg[index:end_index]
+        except json.JSONDecodeError:
+            continue
 
     return response_msg
 
 
 def remove_markdown_json(response_msg: str) -> str:
     """
-    Checks if the response message is in JSON format and removes Markdown formatting if present.
+    Remove markdown wrappers and return a JSON payload when possible.
 
     Args:
         response_msg (str): The response message to check.
 
     Returns:
         str: The response message without Markdown formatting if present.
+
     """
     response_msg = remove_start_md_json(response_msg)
     response_msg = remove_end_md_json(response_msg)
@@ -143,4 +157,4 @@ def remove_markdown_json(response_msg: str) -> str:
             json.loads(response_msg)
             return response_msg
         except json.JSONDecodeError:
-            return "Invalid JSON response: {}".format(response_msg)
+            return f"Invalid JSON response: {response_msg}"

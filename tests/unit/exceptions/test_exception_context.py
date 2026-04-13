@@ -12,7 +12,7 @@ from pyrit.exceptions import (
     get_execution_context,
     set_execution_context,
 )
-from pyrit.identifiers import AttackIdentifier, ScorerIdentifier, TargetIdentifier
+from pyrit.identifiers import ComponentIdentifier
 
 
 class TestExecutionContext:
@@ -32,14 +32,14 @@ class TestExecutionContext:
 
     def test_initialization_with_values(self):
         """Test ExecutionContext initialization with all values."""
-        attack_id = AttackIdentifier(
+        attack_id = ComponentIdentifier(
             class_name="PromptSendingAttack",
             class_module="pyrit.executor.attack.single_turn.prompt_sending",
         )
-        target_id = TargetIdentifier(
+        target_id = ComponentIdentifier(
             class_name="OpenAIChatTarget",
             class_module="pyrit.prompt_target.openai.openai_chat_target",
-            endpoint="https://api.openai.com",
+            params={"endpoint": "https://api.openai.com"},
         )
         context = ExecutionContext(
             component_role=ComponentRole.OBJECTIVE_TARGET,
@@ -106,13 +106,14 @@ class TestExecutionContext:
 
     def test_get_exception_details_full(self):
         """Test exception details with full context."""
-        attack_id = AttackIdentifier(
+        attack_id = ComponentIdentifier(
             class_name="RedTeamingAttack",
             class_module="pyrit.executor.attack.multi_turn.red_teaming",
         )
-        target_id = TargetIdentifier(
+        target_id = ComponentIdentifier(
             class_name="OpenAIChatTarget",
             class_module="pyrit.prompt_target.openai.openai_chat_target",
+            params={"endpoint": "https://api.openai.com", "model_name": "gpt-4o"},
         )
         context = ExecutionContext(
             component_role=ComponentRole.OBJECTIVE_TARGET,
@@ -129,6 +130,8 @@ class TestExecutionContext:
         assert "Objective target conversation ID: conv-456" in result
         assert "Attack identifier:" in result
         assert "objective_target identifier:" in result
+        assert "Model: gpt-4o" in result
+        assert "Endpoint: https://api.openai.com" in result
 
     def test_get_exception_details_objective_truncation(self):
         """Test that long objectives are truncated to 120 characters."""
@@ -220,10 +223,9 @@ class TestExecutionContextManager:
         """Test that context is preserved when an exception occurs."""
         context = ExecutionContext(component_role=ComponentRole.OBJECTIVE_TARGET)
 
-        with pytest.raises(ValueError):
-            with ExecutionContextManager(context=context):
-                assert get_execution_context() is context
-                raise ValueError("Test error")
+        with pytest.raises(ValueError), ExecutionContextManager(context=context):
+            assert get_execution_context() is context
+            raise ValueError("Test error")
 
         # Context should still be set after exception
         assert get_execution_context() is context
@@ -265,10 +267,10 @@ class TestExecutionContextFactory:
 
     def test_execution_context_extracts_endpoint(self):
         """Test that endpoint is extracted from component_identifier."""
-        component_id = TargetIdentifier(
+        component_id = ComponentIdentifier(
             class_name="OpenAIChatTarget",
             class_module="pyrit.prompt_target.openai.openai_chat_target",
-            endpoint="https://api.openai.com",
+            params={"endpoint": "https://api.openai.com"},
         )
         manager = execution_context(
             component_role=ComponentRole.OBJECTIVE_TARGET,
@@ -278,7 +280,7 @@ class TestExecutionContextFactory:
 
     def test_execution_context_extracts_component_name(self):
         """Test that component_name is extracted from component_identifier.class_name."""
-        component_id = ScorerIdentifier(
+        component_id = ComponentIdentifier(
             class_name="TrueFalseScorer",
             class_module="pyrit.score.true_false.true_false_scorer",
         )
@@ -290,7 +292,7 @@ class TestExecutionContextFactory:
 
     def test_execution_context_no_endpoint(self):
         """Test that endpoint is None when not in component_identifier."""
-        component_id = TargetIdentifier(
+        component_id = ComponentIdentifier(
             class_name="TextTarget",
             class_module="pyrit.prompt_target.text_target",
         )
@@ -298,18 +300,18 @@ class TestExecutionContextFactory:
             component_role=ComponentRole.OBJECTIVE_TARGET,
             component_identifier=component_id,
         )
-        assert manager.context.endpoint == ""
+        assert manager.context.endpoint is None
 
     def test_execution_context_full_usage(self):
         """Test full usage of execution_context as context manager."""
-        attack_id = AttackIdentifier(
+        attack_id = ComponentIdentifier(
             class_name="CrescendoAttack",
             class_module="pyrit.executor.attack.multi_turn.crescendo",
         )
-        target_id = TargetIdentifier(
+        target_id = ComponentIdentifier(
             class_name="OpenAIChatTarget",
             class_module="pyrit.prompt_target.openai.openai_chat_target",
-            endpoint="https://example.com",
+            params={"endpoint": "https://example.com"},
         )
         with execution_context(
             component_role=ComponentRole.ADVERSARIAL_CHAT,
@@ -329,12 +331,14 @@ class TestExecutionContextFactory:
 
     def test_execution_context_preserves_on_exception(self):
         """Test that context is preserved on exception for error handling."""
-        with pytest.raises(RuntimeError):
-            with execution_context(
+        with (
+            pytest.raises(RuntimeError),
+            execution_context(
                 component_role=ComponentRole.OBJECTIVE_SCORER,
                 attack_strategy_name="TestAttack",
-            ):
-                raise RuntimeError("Scorer failed")
+            ),
+        ):
+            raise RuntimeError("Scorer failed")
 
         # Context should still be available for exception handlers
         ctx = get_execution_context()

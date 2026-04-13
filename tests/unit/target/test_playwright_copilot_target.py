@@ -151,7 +151,9 @@ class TestPlaywrightCopilotTarget:
         request = Message(message_pieces=[unsupported_piece])
 
         with pytest.raises(
-            ValueError, match=r"This target only supports .* prompt input\. Piece 0 has type: audio_path\."
+            ValueError,
+            match=r"This target supports only the following data types.*If your target does support this, set the"
+            r" custom_capabilities parameter accordingly",
         ):
             target._validate_request(message=request)
 
@@ -404,7 +406,7 @@ class TestPlaywrightCopilotTarget:
         assert target.POLL_INTERVAL_MS == 2000
         assert target.RETRY_ATTEMPTS == 5
         assert target.RETRY_DELAY_MS == 500
-        assert target.SUPPORTED_DATA_TYPES == {"text", "image_path"}
+        assert {"text", "image_path"} == target.SUPPORTED_DATA_TYPES
 
 
 @pytest.mark.usefixtures("patch_central_database")

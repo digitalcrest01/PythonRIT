@@ -10,9 +10,9 @@ Targets are registered explicitly via initializers as pre-configured instances.
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Optional, Union
 
-from pyrit.identifiers import TargetIdentifier
+from pyrit.identifiers import ComponentIdentifier
 from pyrit.registry.instance_registries.base_instance_registry import (
     BaseInstanceRegistry,
 )
@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-class TargetRegistry(BaseInstanceRegistry["PromptTarget", TargetIdentifier]):
+class TargetRegistry(BaseInstanceRegistry["PromptTarget", ComponentIdentifier]):
     """
     Registry for managing available prompt target instances.
 
@@ -47,9 +47,10 @@ class TargetRegistry(BaseInstanceRegistry["PromptTarget", TargetIdentifier]):
 
     def register_instance(
         self,
-        target: "PromptTarget",
+        target: PromptTarget,
         *,
         name: Optional[str] = None,
+        tags: Optional[Union[dict[str, str], list[str]]] = None,
     ) -> None:
         """
         Register a target instance.
@@ -62,14 +63,16 @@ class TargetRegistry(BaseInstanceRegistry["PromptTarget", TargetIdentifier]):
             name: Optional custom registry name. If not provided,
                 derived from class name with identifier hash appended
                 (e.g., OpenAIChatTarget -> openai_chat_abc123).
+            tags: Optional tags for categorization. Accepts a ``dict[str, str]``
+                or a ``list[str]`` (each string becomes a key with value ``""``).
         """
         if name is None:
             name = target.get_identifier().unique_name
 
-        self.register(target, name=name)
+        self.register(target, name=name, tags=tags)
         logger.debug(f"Registered target instance: {name} ({target.__class__.__name__})")
 
-    def get_instance_by_name(self, name: str) -> Optional["PromptTarget"]:
+    def get_instance_by_name(self, name: str) -> Optional[PromptTarget]:
         """
         Get a registered target instance by name.
 
@@ -83,7 +86,7 @@ class TargetRegistry(BaseInstanceRegistry["PromptTarget", TargetIdentifier]):
         """
         return self.get(name)
 
-    def _build_metadata(self, name: str, instance: "PromptTarget") -> TargetIdentifier:
+    def _build_metadata(self, name: str, instance: PromptTarget) -> ComponentIdentifier:
         """
         Build metadata for a target instance.
 
@@ -92,6 +95,6 @@ class TargetRegistry(BaseInstanceRegistry["PromptTarget", TargetIdentifier]):
             instance: The target instance.
 
         Returns:
-            TargetIdentifier describing the target.
+            ComponentIdentifier: The target's identifier.
         """
         return instance.get_identifier()

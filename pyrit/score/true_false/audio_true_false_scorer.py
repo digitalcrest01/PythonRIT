@@ -3,7 +3,7 @@
 
 from typing import Optional
 
-from pyrit.identifiers import ScorerIdentifier
+from pyrit.identifiers import ComponentIdentifier
 from pyrit.models import MessagePiece, Score
 from pyrit.score.audio_transcript_scorer import AudioTranscriptHelper
 from pyrit.score.scorer_prompt_validator import ScorerPromptValidator
@@ -25,6 +25,7 @@ class AudioTrueFalseScorer(TrueFalseScorer):
         *,
         text_capable_scorer: TrueFalseScorer,
         validator: Optional[ScorerPromptValidator] = None,
+        use_entra_auth: Optional[bool] = None,
     ) -> None:
         """
         Initialize the AudioTrueFalseScorer.
@@ -33,22 +34,29 @@ class AudioTrueFalseScorer(TrueFalseScorer):
             text_capable_scorer: A TrueFalseScorer capable of processing text.
                 This scorer will be used to evaluate the transcribed audio content.
             validator: Validator for the scorer. Defaults to audio_path data type validator.
+            use_entra_auth: Whether to use Entra ID authentication for Azure Speech.
+                Defaults to True if None.
 
         Raises:
             ValueError: If text_capable_scorer does not support text data type.
         """
         super().__init__(validator=validator or self._DEFAULT_VALIDATOR)
-        self._audio_helper = AudioTranscriptHelper(text_capable_scorer=text_capable_scorer)
+        self._audio_helper = AudioTranscriptHelper(
+            text_capable_scorer=text_capable_scorer,
+            use_entra_auth=use_entra_auth,
+        )
 
-    def _build_identifier(self) -> ScorerIdentifier:
+    def _build_identifier(self) -> ComponentIdentifier:
         """
-        Build the scorer evaluation identifier for this scorer.
+        Build the identifier for this scorer.
 
         Returns:
-            ScorerIdentifier: The identifier for this scorer.
+            ComponentIdentifier: The identifier for this scorer.
         """
         return self._create_identifier(
-            sub_scorers=[self._audio_helper.text_scorer],
+            children={
+                "sub_scorers": [self._audio_helper.text_scorer.get_identifier()],
+            },
         )
 
     async def _score_piece_async(self, message_piece: MessagePiece, *, objective: Optional[str] = None) -> list[Score]:

@@ -12,6 +12,7 @@ from fastapi import APIRouter, HTTPException, status
 
 from pyrit.backend.models.common import ProblemDetail
 from pyrit.backend.models.converters import (
+    ConverterCatalogResponse,
     ConverterInstance,
     ConverterInstanceListResponse,
     ConverterPreviewRequest,
@@ -41,6 +42,21 @@ async def list_converters() -> ConverterInstanceListResponse:
     return await service.list_converters_async()
 
 
+@router.get(
+    "/catalog",
+    response_model=ConverterCatalogResponse,
+)
+async def list_converter_catalog() -> ConverterCatalogResponse:
+    """
+    List all available converter types from the backend converter registry.
+
+    Returns:
+        ConverterCatalogResponse: List of available converter types.
+    """
+    service = get_converter_service()
+    return await service.list_converter_catalog_async()
+
+
 @router.post(
     "",
     response_model=CreateConverterResponse,
@@ -67,12 +83,12 @@ async def create_converter(request: CreateConverterRequest) -> CreateConverterRe
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e),
-        )
+        ) from e
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to create converter: {str(e)}",
-        )
+        ) from e
 
 
 @router.get(
@@ -126,9 +142,9 @@ async def preview_conversion(request: ConverterPreviewRequest) -> ConverterPrevi
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e),
-        )
+        ) from e
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Converter preview failed: {str(e)}",
-        )
+        ) from e

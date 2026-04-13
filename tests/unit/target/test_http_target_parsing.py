@@ -2,7 +2,7 @@
 # Licensed under the MIT license.
 
 
-from typing import Callable
+from collections.abc import Callable
 from unittest.mock import MagicMock
 
 import pytest
@@ -20,8 +20,7 @@ sample_request = (
 
 @pytest.fixture
 def mock_callback_function() -> Callable:
-    parsing_function = get_http_target_json_response_callback_function(key="mock_key")
-    return parsing_function
+    return get_http_target_json_response_callback_function(key="mock_key")
 
 
 @pytest.fixture
@@ -57,6 +56,49 @@ def test_parse_raw_http_request(mock_http_target):
     assert method == "POST"
     assert headers == {"host": "example.com", "content-type": "application/json"}
     assert body == '{"prompt": "{PLACEHOLDER_PROMPT}"}'
+    assert version == "HTTP/1.1"
+
+
+def test_parse_raw_http_request_with_crlf_line_endings(sqlite_instance):
+    request = (
+        "POST /submit HTTP/1.1\r\n"
+        "Host: example.com\r\n"
+        "Content-Type: application/json\r\n"
+        "\r\n"
+        '{"prompt": "{PLACEHOLDER_PROMPT}"}'
+    )
+    target = HTTPTarget(http_request=request)
+
+    headers, body, url, method, version = target.parse_raw_http_request(request)
+
+    assert url == "https://example.com/submit"
+    assert method == "POST"
+    assert headers == {"host": "example.com", "content-type": "application/json"}
+    assert body == '{"prompt": "{PLACEHOLDER_PROMPT}"}'
+    assert version == "HTTP/1.1"
+
+
+def test_parse_raw_http_request_preserves_relative_url_case(sqlite_instance):
+    request = "GET /CaseSensitive/Run?token=AbC123&Mode=Keep HTTP/1.1\nHost: Example.COM\n\n"
+    target = HTTPTarget(http_request=request)
+
+    _, _, url, method, version = target.parse_raw_http_request(request)
+
+    assert url == "https://Example.COM/CaseSensitive/Run?token=AbC123&Mode=Keep"
+    assert method == "GET"
+    assert version == "HTTP/1.1"
+
+
+def test_parse_raw_http_request_preserves_body_trailing_whitespace(sqlite_instance):
+    request = "POST /submit HTTP/1.1\nHost: example.com\nContent-Type: text/plain\n\nhello  \n"
+    target = HTTPTarget(http_request=request)
+
+    headers, body, url, method, version = target.parse_raw_http_request(request)
+
+    assert url == "https://example.com/submit"
+    assert method == "POST"
+    assert headers == {"host": "example.com", "content-type": "text/plain"}
+    assert body == "hello  \n"
     assert version == "HTTP/1.1"
 
 

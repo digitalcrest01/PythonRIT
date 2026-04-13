@@ -1,7 +1,7 @@
 # Copyright (c) Microsoft Corporation.
 # Licensed under the MIT license.
 
-from typing import Callable
+from collections.abc import Callable
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
@@ -16,8 +16,7 @@ from pyrit.prompt_target.http_target.http_target_callback_functions import (
 
 @pytest.fixture
 def mock_callback_function() -> Callable:
-    parsing_function = get_http_target_json_response_callback_function(key="mock_key")
-    return parsing_function
+    return get_http_target_json_response_callback_function(key="mock_key")
 
 
 @pytest.fixture
@@ -59,7 +58,7 @@ def test_http_target_sets_endpoint_and_rate_limit(mock_callback_function, sqlite
         max_requests_per_minute=25,
     )
     identifier = target.get_identifier()
-    assert identifier.endpoint == "https://example.com/"
+    assert identifier.params["endpoint"] == "https://example.com/"
     assert target._max_requests_per_minute == 25
 
 
@@ -68,7 +67,12 @@ def test_http_target_sets_endpoint_and_rate_limit(mock_callback_function, sqlite
 async def test_send_prompt_async(mock_request, mock_http_target, mock_http_response):
     message = MagicMock()
     message.message_pieces = [
-        MagicMock(converted_value="test_prompt", prompt_target_identifier=None, attack_identifier=None)
+        MagicMock(
+            converted_value="test_prompt",
+            converted_value_data_type="text",
+            prompt_target_identifier=None,
+            attack_identifier=None,
+        )
     ]
     mock_request.return_value = mock_http_response
     response = await mock_http_target.send_prompt_async(message=message)
@@ -94,19 +98,19 @@ def test_parse_raw_http_request_ignores_content_length(patch_central_database):
 
 def test_parse_raw_http_respects_url_path(patch_central_database):
     request1 = (
-        "POST https://diffsite.com/test/ HTTP/1.1\nHost: example.com\nContent-Type: "
-        + "application/json\nContent-Length: 100\n\n"
+        "POST https://diffsite.com/Test/Path?Token=AbC123 HTTP/1.1\nHost: example.com\nContent-Type: "
+        "application/json\nContent-Length: 100\n\n"
     )
     target = HTTPTarget(http_request=request1)
     headers, _, url, _, _ = target.parse_raw_http_request(request1)
-    assert url == "https://diffsite.com/test/"
+    assert url == "https://diffsite.com/Test/Path?Token=AbC123"
 
     # The host header should still be example.com
     assert headers == {"host": "example.com", "content-type": "application/json"}
 
 
 @pytest.mark.asyncio
-async def test_send_prompt_async_client_kwargs():
+async def test_send_prompt_async_client_kwargs(patch_central_database):
     with patch("httpx.AsyncClient.request", new_callable=AsyncMock) as mock_request:
         # Create httpx_client_kwargs to test
         httpx_client_kwargs = {"timeout": 10, "verify": False}
@@ -115,7 +119,14 @@ async def test_send_prompt_async_client_kwargs():
         # Use **httpx_client_kwargs to pass them as keyword arguments
         http_target = HTTPTarget(http_request=sample_request, **httpx_client_kwargs)
         message = MagicMock()
-        message.message_pieces = [MagicMock(converted_value="", prompt_target_identifier=None, attack_identifier=None)]
+        message.message_pieces = [
+            MagicMock(
+                converted_value="",
+                converted_value_data_type="text",
+                prompt_target_identifier=None,
+                attack_identifier=None,
+            )
+        ]
         mock_response = MagicMock()
         mock_response.content = b"Response content"
         mock_request.return_value = mock_response
@@ -140,7 +151,7 @@ async def test_send_prompt_async_validation(mock_http_target):
     with pytest.raises(ValueError) as value_error:
         await mock_http_target.send_prompt_async(message=invalid_message)
 
-    assert str(value_error.value) == "This target only supports a single message piece. Received: 0 pieces."
+    assert str(value_error.value) == "Message must contain at least one message piece. Received: 0 pieces."
 
 
 @pytest.mark.asyncio
@@ -151,7 +162,12 @@ async def test_send_prompt_regex_parse_async(mock_request, mock_http_target):
 
     message = MagicMock()
     message.message_pieces = [
-        MagicMock(converted_value="test_prompt", prompt_target_identifier=None, attack_identifier=None)
+        MagicMock(
+            converted_value="test_prompt",
+            converted_value_data_type="text",
+            prompt_target_identifier=None,
+            attack_identifier=None,
+        )
     ]
 
     mock_response = MagicMock()
@@ -180,7 +196,12 @@ async def test_send_prompt_async_keeps_original_template(mock_request, mock_http
     # Send first prompt
     message = MagicMock()
     message.message_pieces = [
-        MagicMock(converted_value="test_prompt", prompt_target_identifier=None, attack_identifier=None)
+        MagicMock(
+            converted_value="test_prompt",
+            converted_value_data_type="text",
+            prompt_target_identifier=None,
+            attack_identifier=None,
+        )
     ]
     response = await mock_http_target.send_prompt_async(message=message)
 
@@ -200,7 +221,12 @@ async def test_send_prompt_async_keeps_original_template(mock_request, mock_http
     # Send second prompt
     second_message = MagicMock()
     second_message.message_pieces = [
-        MagicMock(converted_value="second_test_prompt", prompt_target_identifier=None, attack_identifier=None)
+        MagicMock(
+            converted_value="second_test_prompt",
+            converted_value_data_type="text",
+            prompt_target_identifier=None,
+            attack_identifier=None,
+        )
     ]
     await mock_http_target.send_prompt_async(message=second_message)
 
@@ -227,7 +253,7 @@ async def test_send_prompt_async_keeps_original_template(mock_request, mock_http
 
 
 @pytest.mark.asyncio
-async def test_http_target_with_injected_client():
+async def test_http_target_with_injected_client(patch_central_database):
     custom_client = httpx.AsyncClient(timeout=30.0, verify=False, headers={"X-Custom-Header": "test_value"})
 
     sample_request = (
@@ -250,7 +276,12 @@ async def test_http_target_with_injected_client():
 
         message = MagicMock()
         message.message_pieces = [
-            MagicMock(converted_value="test_prompt", prompt_target_identifier=None, attack_identifier=None)
+            MagicMock(
+                converted_value="test_prompt",
+                converted_value_data_type="text",
+                prompt_target_identifier=None,
+                attack_identifier=None,
+            )
         ]
 
         response = await target.send_prompt_async(message=message)

@@ -18,7 +18,11 @@ from pyrit.prompt_converter.ansi_escape.ansi_attack_converter import AnsiAttackC
 from pyrit.prompt_converter.ascii_art_converter import AsciiArtConverter
 from pyrit.prompt_converter.ask_to_decode_converter import AskToDecodeConverter
 from pyrit.prompt_converter.atbash_converter import AtbashConverter
+from pyrit.prompt_converter.audio_echo_converter import AudioEchoConverter
 from pyrit.prompt_converter.audio_frequency_converter import AudioFrequencyConverter
+from pyrit.prompt_converter.audio_speed_converter import AudioSpeedConverter
+from pyrit.prompt_converter.audio_volume_converter import AudioVolumeConverter
+from pyrit.prompt_converter.audio_white_noise_converter import AudioWhiteNoiseConverter
 from pyrit.prompt_converter.azure_speech_audio_to_text_converter import AzureSpeechAudioToTextConverter
 from pyrit.prompt_converter.azure_speech_text_to_audio_converter import AzureSpeechTextToAudioConverter
 from pyrit.prompt_converter.base64_converter import Base64Converter
@@ -58,6 +62,7 @@ from pyrit.prompt_converter.random_capital_letters_converter import RandomCapita
 from pyrit.prompt_converter.random_translation_converter import RandomTranslationConverter
 from pyrit.prompt_converter.repeat_token_converter import RepeatTokenConverter
 from pyrit.prompt_converter.rot13_converter import ROT13Converter
+from pyrit.prompt_converter.scientific_translation_converter import ScientificTranslationConverter
 from pyrit.prompt_converter.search_replace_converter import SearchReplaceConverter
 from pyrit.prompt_converter.selective_text_converter import SelectiveTextConverter
 from pyrit.prompt_converter.string_join_converter import StringJoinConverter
@@ -111,7 +116,11 @@ __all__ = [
     "AsciiSmugglerConverter",
     "AskToDecodeConverter",
     "AtbashConverter",
+    "AudioEchoConverter",
     "AudioFrequencyConverter",
+    "AudioSpeedConverter",
+    "AudioVolumeConverter",
+    "AudioWhiteNoiseConverter",
     "AzureSpeechAudioToTextConverter",
     "AzureSpeechTextToAudioConverter",
     "Base2048Converter",
@@ -158,6 +167,7 @@ __all__ = [
     "RangeSelectionStrategy",
     "RegexSelectionStrategy",
     "RepeatTokenConverter",
+    "ScientificTranslationConverter",
     "SearchReplaceConverter",
     "SelectiveTextConverter",
     "SneakyBitsSmugglerConverter",

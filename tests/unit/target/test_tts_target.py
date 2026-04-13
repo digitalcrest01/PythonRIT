@@ -3,7 +3,8 @@
 
 import os
 import uuid
-from typing import MutableSequence
+from collections.abc import MutableSequence
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -32,8 +33,12 @@ def test_tts_initializes(tts_target: OpenAITTSTarget):
 
 
 def test_tts_initializes_calls_get_required_parameters(patch_central_database):
-    with patch("pyrit.common.default_values.get_required_value") as mock_get_required:
+    with (
+        patch("pyrit.common.default_values.get_required_value") as mock_get_required,
+        patch("pyrit.common.default_values.get_non_required_value") as mock_get_non_required,
+    ):
         mock_get_required.side_effect = lambda env_var_name, passed_value: passed_value
+        mock_get_non_required.side_effect = lambda env_var_name, passed_value: passed_value
 
         target = OpenAITTSTarget(
             model_name="deploymenttest",
@@ -41,7 +46,7 @@ def test_tts_initializes_calls_get_required_parameters(patch_central_database):
             api_key="keytest",
         )
 
-        assert mock_get_required.call_count == 3
+        assert mock_get_required.call_count == 2
 
         mock_get_required.assert_any_call(
             env_var_name=target.endpoint_environment_variable, passed_value="endpointtest"
@@ -49,7 +54,7 @@ def test_tts_initializes_calls_get_required_parameters(patch_central_database):
         mock_get_required.assert_any_call(
             env_var_name=target.model_name_environment_variable, passed_value="deploymenttest"
         )
-        mock_get_required.assert_any_call(env_var_name=target.api_key_environment_variable, passed_value="keytest")
+        mock_get_non_required.assert_any_call(env_var_name=target.api_key_environment_variable, passed_value="keytest")
 
 
 @pytest.mark.asyncio
@@ -60,14 +65,22 @@ async def test_tts_validate_request_length(tts_target: OpenAITTSTarget):
             MessagePiece(role="user", conversation_id="123", original_value="test2"),
         ]
     )
-    with pytest.raises(ValueError, match="This target only supports a single message piece."):
+    with pytest.raises(
+        ValueError,
+        match="This target only supports a single message piece.*If your target does support this, set the"
+        " custom_capabilities parameter accordingly",
+    ):
         await tts_target.send_prompt_async(message=request)
 
 
 @pytest.mark.asyncio
 async def test_tts_validate_prompt_type(tts_target: OpenAITTSTarget):
     request = Message(message_pieces=[get_image_message_piece()])
-    with pytest.raises(ValueError, match="This target only supports text prompt input."):
+    with pytest.raises(
+        ValueError,
+        match="This target supports only the following data types.*If your target does support this, set the"
+        " custom_capabilities parameter accordingly",
+    ):
         await tts_target.send_prompt_async(message=request)
 
 
@@ -78,7 +91,7 @@ async def test_tts_validate_previous_conversations(
     message_piece = sample_conversations[0]
 
     mock_memory = MagicMock()
-    mock_memory.get_conversation.return_value = sample_conversations
+    mock_memory.get_message_pieces.return_value = sample_conversations
     mock_memory.add_message_to_memory = AsyncMock()
 
     tts_target._memory = mock_memory
@@ -87,7 +100,11 @@ async def test_tts_validate_previous_conversations(
 
     with patch("pyrit.common.net_utility.make_request_and_raise_if_error_async") as mock_request:
         mock_request.return_value = MagicMock(content=b"audio data")
-        with pytest.raises(ValueError, match="This target only supports a single turn conversation."):
+        with pytest.raises(
+            ValueError,
+            match="This target only supports a single turn conversation.*If your target does support this, set the"
+            " custom_capabilities parameter accordingly",
+        ):
             await tts_target.send_prompt_async(message=request)
 
 
@@ -117,7 +134,7 @@ async def test_tts_send_prompt_file_save_async(
         assert file_path
         assert file_path.endswith(f".{response_format}")
         assert os.path.exists(file_path)
-        data = open(file_path, "rb").read()
+        data = Path(file_path).read_bytes()
         assert data == b"audio data"
         os.remove(file_path)
 
@@ -157,7 +174,7 @@ async def test_tts_send_prompt_async_exception_adds_to_memory(
     with patch.object(tts_target._async_client.audio.speech, "create", new_callable=AsyncMock) as mock_create:
         mock_create.side_effect = sdk_exception
 
-        with pytest.raises((exception_class)):
+        with pytest.raises(exception_class):
             await tts_target.send_prompt_async(message=request)
 
 
@@ -177,10 +194,6 @@ async def test_tts_send_prompt_async_rate_limit_exception_retries(
 
         with pytest.raises(RateLimitException):
             await tts_target.send_prompt_async(message=request)
-
-
-def test_is_json_response_supported(tts_target: OpenAITTSTarget):
-    assert tts_target.is_json_response_supported() is False
 
 
 @pytest.mark.asyncio

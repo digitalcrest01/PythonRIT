@@ -1,23 +1,24 @@
 # Copyright (c) Microsoft Corporation.
 # Licensed under the MIT license.
 
-from typing import List, Optional
+from typing import TYPE_CHECKING, Optional
 
-from pyrit.identifiers import ScorerIdentifier
+from pyrit.identifiers import ComponentIdentifier
 from pyrit.models import MessagePiece, Score
 from pyrit.score.float_scale.float_scale_score_aggregator import (
     FloatScaleAggregatorFunc,
     FloatScaleScorerByCategory,
 )
 from pyrit.score.float_scale.float_scale_scorer import FloatScaleScorer
-from pyrit.score.score_aggregator_result import ScoreAggregatorResult
 from pyrit.score.scorer_prompt_validator import ScorerPromptValidator
-from pyrit.score.video_scorer import _BaseVideoScorer
+from pyrit.score.video_scorer import VideoHelper
+
+if TYPE_CHECKING:
+    from pyrit.score.score_aggregator_result import ScoreAggregatorResult
 
 
 class VideoFloatScaleScorer(
     FloatScaleScorer,
-    _BaseVideoScorer,
 ):
     """
     A scorer that processes videos by extracting frames and scoring them using a float scale image scorer.
@@ -46,7 +47,7 @@ class VideoFloatScaleScorer(
         num_sampled_frames: Optional[int] = None,
         validator: Optional[ScorerPromptValidator] = None,
         score_aggregator: FloatScaleAggregatorFunc = FloatScaleScorerByCategory.MAX,
-        image_objective_template: Optional[str] = _BaseVideoScorer._DEFAULT_IMAGE_OBJECTIVE_TEMPLATE,
+        image_objective_template: Optional[str] = VideoHelper._DEFAULT_IMAGE_OBJECTIVE_TEMPLATE,
         audio_objective_template: Optional[str] = None,
     ) -> None:
         """
@@ -80,8 +81,7 @@ class VideoFloatScaleScorer(
         """
         FloatScaleScorer.__init__(self, validator=validator or self._DEFAULT_VALIDATOR)
 
-        _BaseVideoScorer.__init__(
-            self,
+        self._video_helper = VideoHelper(
             image_capable_scorer=image_capable_scorer,
             num_sampled_frames=num_sampled_frames,
             image_objective_template=image_objective_template,
@@ -90,28 +90,30 @@ class VideoFloatScaleScorer(
         self._score_aggregator = score_aggregator
 
         if audio_scorer is not None:
-            self._validate_audio_scorer(audio_scorer)
+            VideoHelper._validate_audio_scorer(audio_scorer)
         self.audio_scorer = audio_scorer
 
-    def _build_identifier(self) -> ScorerIdentifier:
+    def _build_identifier(self) -> ComponentIdentifier:
         """
         Build the scorer evaluation identifier for this scorer.
 
         Returns:
-            ScorerIdentifier: The identifier for this scorer.
+            ComponentIdentifier: The identifier for this scorer.
         """
-        sub_scorers = [self.image_scorer]
+        sub_scorer_ids = [self._video_helper.image_scorer.get_identifier()]
         if self.audio_scorer:
-            sub_scorers.append(self.audio_scorer)
+            sub_scorer_ids.append(self.audio_scorer.get_identifier())
 
         return self._create_identifier(
-            sub_scorers=sub_scorers,
-            score_aggregator=self._score_aggregator.__name__,
-            scorer_specific_params={
-                "num_sampled_frames": self.num_sampled_frames,
+            params={
+                "score_aggregator": self._score_aggregator.__name__,
+                "num_sampled_frames": self._video_helper.num_sampled_frames,
                 "has_audio_scorer": self.audio_scorer is not None,
-                "image_objective_template": self.image_objective_template,
-                "audio_objective_template": self.audio_objective_template,
+                "image_objective_template": self._video_helper.image_objective_template,
+                "audio_objective_template": self._video_helper.audio_objective_template,
+            },
+            children={
+                "sub_scorers": sub_scorer_ids,
             },
         )
 
@@ -127,14 +129,14 @@ class VideoFloatScaleScorer(
             List of aggregated scores for the video. Returns one score if using FloatScaleScoreAggregator,
             or multiple scores (one per category) if using FloatScaleScorerByCategory.
         """
-        frame_scores = await self._score_frames_async(message_piece=message_piece, objective=objective)
+        frame_scores = await self._video_helper._score_frames_async(message_piece=message_piece, objective=objective)
 
         all_scores = list(frame_scores)
         audio_scored = False
 
         # Score audio if audio_scorer is provided
         if self.audio_scorer:
-            audio_scores = await self._score_video_audio_async(
+            audio_scores = await self._video_helper._score_video_audio_async(
                 message_piece=message_piece, audio_scorer=self.audio_scorer, objective=objective
             )
             if audio_scores:
@@ -145,7 +147,7 @@ class VideoFloatScaleScorer(
         piece_id = message_piece.id if message_piece.id is not None else message_piece.original_prompt_id
 
         # Call the aggregator - all aggregators now return List[ScoreAggregatorResult]
-        aggregator_results: List[ScoreAggregatorResult] = self._score_aggregator(all_scores)
+        aggregator_results: list[ScoreAggregatorResult] = self._score_aggregator(all_scores)
 
         # Build rationale prefix
         rationale_prefix = f"Video scored by analyzing {len(frame_scores)} frames"
@@ -153,7 +155,7 @@ class VideoFloatScaleScorer(
             rationale_prefix += " and audio transcript"
 
         # Create Score objects from aggregator results
-        aggregate_scores: List[Score] = []
+        aggregate_scores: list[Score] = []
         for result in aggregator_results:
             aggregate_score = Score(
                 score_value=str(result.value),

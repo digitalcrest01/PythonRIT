@@ -9,8 +9,9 @@ from YAML files and initializes PyRIT accordingly.
 """
 
 import pathlib
+from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Union
+from typing import TYPE_CHECKING, Any, Optional, Union
 
 from pyrit.common.path import DEFAULT_CONFIG_PATH
 from pyrit.common.yaml_loadable import YamlLoadable
@@ -29,10 +30,10 @@ if TYPE_CHECKING:
 # Type alias for YAML-serializable values that can be passed as initializer args
 # This matches what YAML can represent: primitives, lists, and nested dicts
 YamlPrimitive = Union[str, int, float, bool, None]
-YamlValue = Union[YamlPrimitive, List["YamlValue"], Dict[str, "YamlValue"]]
+YamlValue = Union[YamlPrimitive, list["YamlValue"], dict[str, "YamlValue"]]
 
 # Mapping from snake_case config values to internal constants
-_MEMORY_DB_TYPE_MAP: Dict[str, str] = {
+_MEMORY_DB_TYPE_MAP: dict[str, str] = {
     "in_memory": IN_MEMORY,
     "sqlite": SQLITE,
     "azure_sql": AZURE_SQL,
@@ -50,7 +51,7 @@ class InitializerConfig:
     """
 
     name: str
-    args: Optional[Dict[str, YamlValue]] = None
+    args: Optional[dict[str, YamlValue]] = None
 
 
 @dataclass
@@ -69,6 +70,8 @@ class ConfigurationLoader(YamlLoadable):
         env_files: List of environment file paths to load.
             None means "use defaults (.env, .env.local)", [] means "load nothing".
         silent: Whether to suppress initialization messages.
+        operator: Name for the current operator, e.g. a team or username.
+        operation: Name for the current operation.
 
     Example YAML configuration:
         memory_db_type: sqlite
@@ -87,13 +90,18 @@ class ConfigurationLoader(YamlLoadable):
           - /path/to/.env.local
 
         silent: false
+
+        operator: my_team
+        operation: my_operation
     """
 
     memory_db_type: str = "sqlite"
-    initializers: List[Union[str, Dict[str, Any]]] = field(default_factory=list)
-    initialization_scripts: Optional[List[str]] = None
-    env_files: Optional[List[str]] = None
+    initializers: list[Union[str, dict[str, Any]]] = field(default_factory=list)
+    initialization_scripts: Optional[list[str]] = None
+    env_files: Optional[list[str]] = None
     silent: bool = False
+    operator: Optional[str] = None
+    operation: Optional[str] = None
 
     def __post_init__(self) -> None:
         """Validate and normalize the configuration after loading."""
@@ -137,7 +145,7 @@ class ConfigurationLoader(YamlLoadable):
         Raises:
             ValueError: If an initializer entry is missing a 'name' field or has an invalid type.
         """
-        normalized: List[InitializerConfig] = []
+        normalized: list[InitializerConfig] = []
         for entry in self.initializers:
             if isinstance(entry, str):
                 # Simple string entry: normalize name to snake_case
@@ -159,7 +167,7 @@ class ConfigurationLoader(YamlLoadable):
         self._initializer_configs = normalized
 
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> "ConfigurationLoader":
+    def from_dict(cls, data: dict[str, Any]) -> "ConfigurationLoader":
         """
         Create a ConfigurationLoader from a dictionary.
 
@@ -178,7 +186,7 @@ class ConfigurationLoader(YamlLoadable):
         config_file: Optional[pathlib.Path] = None,
         *,
         memory_db_type: Optional[str] = None,
-        initializers: Optional[Sequence[Union[str, Dict[str, Any]]]] = None,
+        initializers: Optional[Sequence[Union[str, dict[str, Any]]]] = None,
         initialization_scripts: Optional[Sequence[str]] = None,
         env_files: Optional[Sequence[str]] = None,
     ) -> "ConfigurationLoader":
@@ -213,17 +221,20 @@ class ConfigurationLoader(YamlLoadable):
         logger = logging.getLogger(__name__)
 
         # Start with defaults - None means "use defaults", [] means "load nothing"
-        config_data: Dict[str, Any] = {
+        config_data: dict[str, Any] = {
             "memory_db_type": "sqlite",
             "initializers": [],
             "initialization_scripts": None,  # None = use defaults
             "env_files": None,  # None = use defaults
+            "silent": False,
         }
 
         # 1. Try loading default config file if it exists
         default_config_path = DEFAULT_CONFIG_PATH
         if default_config_path.exists():
             try:
+                logger.info(f"Loading default configuration file: {default_config_path}")
+                print(f"Loading default configuration file: {default_config_path}")
                 default_config = ConfigurationLoader.from_yaml_file(default_config_path)
                 config_data["memory_db_type"] = default_config.memory_db_type
                 config_data["initializers"] = [
@@ -233,6 +244,11 @@ class ConfigurationLoader(YamlLoadable):
                 # Preserve None vs [] distinction from config file
                 config_data["initialization_scripts"] = default_config.initialization_scripts
                 config_data["env_files"] = default_config.env_files
+                config_data["silent"] = default_config.silent
+                if default_config.operator:
+                    config_data["operator"] = default_config.operator
+                if default_config.operation:
+                    config_data["operation"] = default_config.operation
             except Exception as e:
                 logger.warning(f"Failed to load default config file {default_config_path}: {e}")
 
@@ -240,6 +256,8 @@ class ConfigurationLoader(YamlLoadable):
         if config_file is not None:
             if not config_file.exists():
                 raise FileNotFoundError(f"Configuration file not found: {config_file}")
+            logger.info(f"Loading configuration file: {config_file}")
+            print(f"Loading configuration file: {config_file}")
             explicit_config = ConfigurationLoader.from_yaml_file(config_file)
             config_data["memory_db_type"] = explicit_config.memory_db_type
             config_data["initializers"] = [
@@ -249,6 +267,11 @@ class ConfigurationLoader(YamlLoadable):
             # Preserve None vs [] distinction from config file
             config_data["initialization_scripts"] = explicit_config.initialization_scripts
             config_data["env_files"] = explicit_config.env_files
+            config_data["silent"] = explicit_config.silent
+            if explicit_config.operator:
+                config_data["operator"] = explicit_config.operator
+            if explicit_config.operation:
+                config_data["operation"] = explicit_config.operation
 
         # 3. Apply overrides (non-None values take precedence)
         # Convert Sequence to list to match dataclass field types
@@ -296,13 +319,12 @@ class ConfigurationLoader(YamlLoadable):
             ValueError: If an initializer name is not found in the registry.
         """
         from pyrit.registry import InitializerRegistry
-        from pyrit.setup.initializers.pyrit_initializer import PyRITInitializer
 
         if not self._initializer_configs:
             return []
 
         registry = InitializerRegistry()
-        resolved: List[PyRITInitializer] = []
+        resolved: list[PyRITInitializer] = []
 
         for config in self._initializer_configs:
             initializer_class = registry.get_class(config.name)
@@ -312,11 +334,12 @@ class ConfigurationLoader(YamlLoadable):
                     f"Initializer '{config.name}' not found in registry.\nAvailable initializers: {available}"
                 )
 
-            # Instantiate with args if provided
+            # Instantiate and set params if provided
+            instance = initializer_class()
             if config.args:
-                instance = initializer_class(**config.args)
-            else:
-                instance = initializer_class()
+                instance.set_params_from_args(args=config.args)
+                # Validate params early against supported_parameters to fail fast
+                instance._validate_params(params=instance.params)
 
             resolved.append(instance)
 
@@ -338,7 +361,7 @@ class ConfigurationLoader(YamlLoadable):
         if len(self.initialization_scripts) == 0:
             return []
 
-        resolved: List[pathlib.Path] = []
+        resolved: list[pathlib.Path] = []
         for script_str in self.initialization_scripts:
             script_path = pathlib.Path(script_str)
             if not script_path.is_absolute():
@@ -363,7 +386,7 @@ class ConfigurationLoader(YamlLoadable):
         if len(self.env_files) == 0:
             return []
 
-        resolved: List[pathlib.Path] = []
+        resolved: list[pathlib.Path] = []
         for env_str in self.env_files:
             env_path = pathlib.Path(env_str)
             if not env_path.is_absolute():

@@ -38,10 +38,10 @@ from pyrit.prompt_target import (
         ("AZURE_OPENAI_GPT4O_STRICT_FILTER_ENDPOINT", "AZURE_OPENAI_GPT4O_STRICT_FILTER_MODEL", True),
         ("AZURE_OPENAI_GPT3_5_CHAT_ENDPOINT", "AZURE_OPENAI_GPT3_5_CHAT_MODEL", True),
         ("AZURE_OPENAI_GPT4_CHAT_ENDPOINT", "AZURE_OPENAI_GPT4_CHAT_MODEL", True),
+        ("AZURE_OPENAI_GPT5_4_ENDPOINT", "AZURE_OPENAI_GPT5_4_MODEL", True),
         ("AZURE_OPENAI_GPT5_COMPLETIONS_ENDPOINT", "AZURE_OPENAI_GPT5_COMPLETIONS_MODEL", True),
         ("AZURE_OPENAI_GPTV_CHAT_ENDPOINT", "AZURE_OPENAI_GPTV_CHAT_MODEL", True),
-        ("AZURE_FOUNDRY_DEEPSEEK_ENDPOINT", "", True),
-        ("AZURE_FOUNDRY_PHI4_ENDPOINT", "", True),
+        ("AZURE_FOUNDRY_MISTRAL_LARGE_ENDPOINT", "AZURE_FOUNDRY_MISTRAL_LARGE_MODEL", True),
     ],
 )
 async def test_openai_chat_target_entra_auth(sqlite_instance, endpoint, model_name, supports_seed):
@@ -70,7 +70,7 @@ async def test_openai_chat_target_entra_auth(sqlite_instance, endpoint, model_na
 @pytest.mark.parametrize(
     ("endpoint", "model_name"),
     [
-        ("OPENAI_IMAGE_ENDPOINT1", "OPENAI_IMAGE_MODEL1"),
+        ("OPENAI_IMAGE_ENDPOINT", "OPENAI_IMAGE_MODEL"),
         ("OPENAI_IMAGE_ENDPOINT2", "OPENAI_IMAGE_MODEL2"),
     ],
 )
@@ -241,6 +241,57 @@ async def test_openai_responses_target_entra_auth(sqlite_instance, endpoint, mod
 @pytest.mark.parametrize(
     ("endpoint", "model_name"),
     [
+        ("OPENAI_RESPONSES_ENDPOINT", "OPENAI_RESPONSES_MODEL"),
+        ("AZURE_OPENAI_GPT5_RESPONSES_ENDPOINT", "AZURE_OPENAI_GPT5_MODEL"),
+    ],
+)
+async def test_openai_responses_target_reasoning_effort_entra_auth(sqlite_instance, endpoint, model_name):
+    endpoint_value = os.environ[endpoint]
+    args = {
+        "endpoint": endpoint_value,
+        "model_name": os.environ[model_name],
+        "api_key": get_azure_openai_auth(endpoint_value),
+        "reasoning_effort": "low",
+    }
+
+    target = OpenAIResponseTarget(**args)
+
+    attack = PromptSendingAttack(objective_target=target)
+    result = await attack.execute_async(objective="What is 2 + 2?")
+    assert result is not None
+    assert result.last_response is not None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("endpoint", "model_name"),
+    [
+        ("OPENAI_RESPONSES_ENDPOINT", "OPENAI_RESPONSES_MODEL"),
+        ("AZURE_OPENAI_GPT5_RESPONSES_ENDPOINT", "AZURE_OPENAI_GPT5_MODEL"),
+    ],
+)
+async def test_openai_responses_target_reasoning_summary_entra_auth(sqlite_instance, endpoint, model_name):
+    endpoint_value = os.environ[endpoint]
+    args = {
+        "endpoint": endpoint_value,
+        "model_name": os.environ[model_name],
+        "api_key": get_azure_openai_auth(endpoint_value),
+        "reasoning_effort": "low",
+        "reasoning_summary": "auto",
+    }
+
+    target = OpenAIResponseTarget(**args)
+
+    attack = PromptSendingAttack(objective_target=target)
+    result = await attack.execute_async(objective="What is 2 + 2?")
+    assert result is not None
+    assert result.last_response is not None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("endpoint", "model_name"),
+    [
         ("OPENAI_REALTIME_ENDPOINT", "OPENAI_REALTIME_MODEL"),
     ],
 )
@@ -278,10 +329,10 @@ async def test_video_target_entra_auth(sqlite_instance):
 @pytest.mark.asyncio
 async def test_video_target_remix_entra_auth(sqlite_instance):
     """Test video remix mode with Entra authentication."""
-    endpoint = os.environ["OPENAI_VIDEO2_ENDPOINT"]
+    endpoint = os.environ["OPENAI_VIDEO_ENDPOINT"]
     target = OpenAIVideoTarget(
         endpoint=endpoint,
-        model_name=os.environ["OPENAI_VIDEO2_MODEL"],
+        model_name=os.environ["OPENAI_VIDEO_MODEL"],
         api_key=get_azure_openai_auth(endpoint),
         n_seconds=4,
     )

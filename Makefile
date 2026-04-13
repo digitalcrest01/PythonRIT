@@ -5,6 +5,7 @@ PYMODULE:=pyrit
 TESTS:=tests
 UNIT_TESTS:=tests/unit
 INTEGRATION_TESTS:=tests/integration
+PARTNER_INTEGRATION_TESTS:=tests/partner_integration
 END_TO_END_TESTS:=tests/end_to_end
 
 all: pre-commit
@@ -16,9 +17,21 @@ pre-commit:
 mypy:
 	$(CMD) mypy $(PYMODULE) $(UNIT_TESTS)
 
+# Build the full documentation site:
+# 1. Generate API reference JSON from Python source (griffe)
+# 2. Convert API JSON to MyST markdown pages
+# 3. Build the Jupyter Book site
+# 4. Generate RSS feed
 docs-build:
-	uv run jb build -W -v ./doc
+	uv run python build_scripts/pydoc2json.py pyrit --submodules -o doc/_api/pyrit_all.json
+	uv run python build_scripts/gen_api_md.py
+	cd doc && uv run jupyter-book build --all --html
 	uv run ./build_scripts/generate_rss.py
+
+# Regenerate only the API reference pages (without building the full site)
+docs-api:
+	uv run python build_scripts/pydoc2json.py pyrit --submodules -o doc/_api/pyrit_all.json
+	uv run python build_scripts/gen_api_md.py
 
 # Because of import time, "auto" seemed to actually go slower than just using 4 processes
 unit-test:
@@ -35,6 +48,9 @@ integration-test:
 
 end-to-end-test:
 	$(CMD) pytest $(END_TO_END_TESTS) -v --junitxml=junit/test-results.xml
+
+partner-integration-test:
+	$(CMD) pytest $(PARTNER_INTEGRATION_TESTS) -v --junitxml=junit/partner-test-results.xml
 
 #clean:
 #	git clean -Xdf # Delete all files in .gitignore
