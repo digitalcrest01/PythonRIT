@@ -22,6 +22,8 @@ from pyrit.executor.attack.multi_turn import (
     ChunkedRequestAttack,
     ChunkedRequestAttackContext,
     ConversationSession,
+    CoTHijackingAttack,
+    CoTHijackingAttackContext,
     CrescendoAttack,
     CrescendoAttackContext,
     CrescendoAttackResult,
@@ -92,5 +94,7 @@ __all__ = [
     "AttackExecutor",
     "AttackExecutorResult",
     "PrependedConversationConfig",
+    "CoTHijackingAttack",
+    "CoTHijackingAttackContext",
     "generate_simulated_conversation_async",
 ]
