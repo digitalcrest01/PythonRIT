@@ -1,131 +1,120 @@
 # Copyright (c) Microsoft Corporation.
 # Licensed under the MIT license.
 
+from unittest.mock import MagicMock
+
 import pytest
 
+from pyrit.prompt_target import (
+    CHAT_CONSUMER_REQUIREMENTS,
+    CapabilityName,
+    TargetRequirements,
+)
 from pyrit.prompt_target.common.target_capabilities import (
     CapabilityHandlingPolicy,
-    CapabilityName,
     TargetCapabilities,
     UnsupportedCapabilityBehavior,
 )
 from pyrit.prompt_target.common.target_configuration import TargetConfiguration
-from pyrit.prompt_target.common.target_requirements import TargetRequirements
 
 
-@pytest.fixture
-def adapt_all_policy():
-    return CapabilityHandlingPolicy(
-        behaviors={
-            CapabilityName.SYSTEM_PROMPT: UnsupportedCapabilityBehavior.ADAPT,
-            CapabilityName.MULTI_TURN: UnsupportedCapabilityBehavior.ADAPT,
-            CapabilityName.JSON_SCHEMA: UnsupportedCapabilityBehavior.RAISE,
-            CapabilityName.JSON_OUTPUT: UnsupportedCapabilityBehavior.RAISE,
-            CapabilityName.MULTI_MESSAGE_PIECES: UnsupportedCapabilityBehavior.RAISE,
-            CapabilityName.EDITABLE_HISTORY: UnsupportedCapabilityBehavior.RAISE,
-        }
-    )
+def _make_target(*, configuration: TargetConfiguration) -> MagicMock:
+    target = MagicMock()
+    target.configuration = configuration
+    return target
 
 
-# ---------------------------------------------------------------------------
-# Construction
-# ---------------------------------------------------------------------------
+def test_default_requirements_require_nothing():
+    assert TargetRequirements().required == frozenset()
 
 
-def test_init_default_has_empty_capabilities():
-    reqs = TargetRequirements()
-    assert reqs.required_capabilities == frozenset()
-
-
-def test_init_with_capabilities():
+def test_construction_from_frozenset():
     reqs = TargetRequirements(
-        required_capabilities=frozenset({CapabilityName.MULTI_TURN, CapabilityName.SYSTEM_PROMPT})
+        required=frozenset({CapabilityName.MULTI_TURN, CapabilityName.JSON_OUTPUT}),
     )
-    assert CapabilityName.MULTI_TURN in reqs.required_capabilities
-    assert CapabilityName.SYSTEM_PROMPT in reqs.required_capabilities
+    assert reqs.required == {CapabilityName.MULTI_TURN, CapabilityName.JSON_OUTPUT}
 
 
-# ---------------------------------------------------------------------------
-# validate — all pass
-# ---------------------------------------------------------------------------
+def test_chat_consumer_requirements_shape():
+    assert CHAT_CONSUMER_REQUIREMENTS.required == {
+        CapabilityName.EDITABLE_HISTORY,
+        CapabilityName.MULTI_TURN,
+    }
 
 
-def test_validate_passes_when_target_supports_all_natively():
-    caps = TargetCapabilities(supports_multi_turn=True, supports_system_prompt=True)
-    config = TargetConfiguration(capabilities=caps)
-    reqs = TargetRequirements(
-        required_capabilities=frozenset({CapabilityName.MULTI_TURN, CapabilityName.SYSTEM_PROMPT})
+def test_requirements_are_frozen():
+    reqs = TargetRequirements(required=frozenset({CapabilityName.MULTI_TURN}))
+    with pytest.raises(Exception):
+        reqs.required = frozenset()  # type: ignore[misc]
+
+
+def test_validate_passes_on_native_support():
+    target = _make_target(
+        configuration=TargetConfiguration(
+            capabilities=TargetCapabilities(
+                supports_multi_turn=True,
+                supports_editable_history=True,
+            ),
+        ),
     )
-    reqs.validate(configuration=config)
+
+    CHAT_CONSUMER_REQUIREMENTS.validate(target=target)
 
 
-def test_validate_passes_when_policy_is_adapt(adapt_all_policy):
-    caps = TargetCapabilities(supports_multi_turn=False, supports_system_prompt=False)
-    config = TargetConfiguration(capabilities=caps, policy=adapt_all_policy)
-    reqs = TargetRequirements(
-        required_capabilities=frozenset({CapabilityName.MULTI_TURN, CapabilityName.SYSTEM_PROMPT})
+def test_validate_passes_when_policy_is_adapt():
+    # Note: EDITABLE_HISTORY is not adaptable, so this test uses a custom
+    # requirement over capabilities that the policy can adapt.
+    reqs = TargetRequirements(required=frozenset({CapabilityName.MULTI_TURN, CapabilityName.SYSTEM_PROMPT}))
+    target = _make_target(
+        configuration=TargetConfiguration(
+            capabilities=TargetCapabilities(
+                supports_multi_turn=False,
+                supports_system_prompt=False,
+            ),
+            policy=CapabilityHandlingPolicy(
+                behaviors={
+                    CapabilityName.MULTI_TURN: UnsupportedCapabilityBehavior.ADAPT,
+                    CapabilityName.SYSTEM_PROMPT: UnsupportedCapabilityBehavior.ADAPT,
+                },
+            ),
+        ),
     )
-    reqs.validate(configuration=config)
+
+    reqs.validate(target=target)
 
 
-def test_validate_passes_with_empty_requirements():
-    caps = TargetCapabilities(supports_multi_turn=True, supports_system_prompt=True)
-    config = TargetConfiguration(capabilities=caps)
-    reqs = TargetRequirements()
-    reqs.validate(configuration=config)
-
-
-# ---------------------------------------------------------------------------
-# validate — failures
-# ---------------------------------------------------------------------------
-
-
-def test_validate_raises_when_capability_missing_and_no_policy():
-    # EDITABLE_HISTORY has no normalizer and no handling policy — validate raises.
-    caps = TargetCapabilities(supports_editable_history=False, supports_multi_turn=True, supports_system_prompt=True)
-    config = TargetConfiguration(capabilities=caps)
-    reqs = TargetRequirements(required_capabilities=frozenset({CapabilityName.EDITABLE_HISTORY}))
-    with pytest.raises(ValueError, match="supports_editable_history"):
-        reqs.validate(configuration=config)
-
-
-def test_validate_raises_when_capability_missing_and_policy_raise(adapt_all_policy):
-    # json_output is missing and the policy is RAISE — validate raises.
-    caps = TargetCapabilities(supports_multi_turn=False, supports_system_prompt=False, supports_json_output=False)
-    config = TargetConfiguration(capabilities=caps, policy=adapt_all_policy)
-    reqs = TargetRequirements(required_capabilities=frozenset({CapabilityName.JSON_OUTPUT}))
-    with pytest.raises(ValueError, match="supports_json_output"):
-        reqs.validate(configuration=config)
-
-
-def test_validate_collects_all_unsatisfied_capabilities(adapt_all_policy):
-    """When multiple capabilities are missing, validate reports all violations."""
-    caps = TargetCapabilities(
-        supports_multi_turn=False,
-        supports_system_prompt=False,
-        supports_json_output=False,
-        supports_editable_history=False,
+def test_validate_raises_when_capability_neither_native_nor_adapt():
+    reqs = TargetRequirements(required=frozenset({CapabilityName.MULTI_TURN, CapabilityName.SYSTEM_PROMPT}))
+    target = _make_target(
+        configuration=TargetConfiguration(
+            capabilities=TargetCapabilities(
+                supports_multi_turn=True,
+                supports_system_prompt=False,
+            ),
+            policy=CapabilityHandlingPolicy(
+                behaviors={
+                    CapabilityName.MULTI_TURN: UnsupportedCapabilityBehavior.RAISE,
+                    CapabilityName.SYSTEM_PROMPT: UnsupportedCapabilityBehavior.RAISE,
+                },
+            ),
+        ),
     )
-    config = TargetConfiguration(capabilities=caps, policy=adapt_all_policy)
-    # json_output => RAISE, editable_history => no policy (raises)
-    reqs = TargetRequirements(
-        required_capabilities=frozenset({CapabilityName.JSON_OUTPUT, CapabilityName.EDITABLE_HISTORY})
-    )
-    with pytest.raises(ValueError, match="2 required capability") as exc_info:
-        reqs.validate(configuration=config)
-    assert "supports_json_output" in str(exc_info.value)
-    assert "supports_editable_history" in str(exc_info.value)
+
+    with pytest.raises(ValueError, match=CapabilityName.SYSTEM_PROMPT.value):
+        reqs.validate(target=target)
 
 
-def test_validate_mixed_adapt_and_raise(adapt_all_policy):
-    """One capability adapts but another raises — validate should raise."""
-    caps = TargetCapabilities(supports_multi_turn=False, supports_system_prompt=False, supports_json_output=False)
-    config = TargetConfiguration(capabilities=caps, policy=adapt_all_policy)
-    # multi_turn and system_prompt => ADAPT (OK), json_output => RAISE (fail)
-    reqs = TargetRequirements(
-        required_capabilities=frozenset(
-            {CapabilityName.MULTI_TURN, CapabilityName.SYSTEM_PROMPT, CapabilityName.JSON_OUTPUT}
-        )
+def test_validate_empty_required_always_passes():
+    target = _make_target(
+        configuration=TargetConfiguration(
+            capabilities=TargetCapabilities(),
+            policy=CapabilityHandlingPolicy(
+                behaviors={
+                    CapabilityName.MULTI_TURN: UnsupportedCapabilityBehavior.RAISE,
+                    CapabilityName.SYSTEM_PROMPT: UnsupportedCapabilityBehavior.RAISE,
+                },
+            ),
+        ),
     )
-    with pytest.raises(ValueError, match="supports_json_output"):
-        reqs.validate(configuration=config)
+
+    TargetRequirements().validate(target=target)
