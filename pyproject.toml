@@ -80,7 +80,7 @@ dev = [
     "jupyter-book>=2.0.0",
     "jupytext>=1.17.1",
     "matplotlib>=3.10.0",
-    "mypy>=1.16.0",
+    "ty>=0.0.12",
     "mock-alchemy>=0.2.6",
     "pandas>=2.2.0",
     "pre-commit>=4.2.0",
@@ -167,17 +167,15 @@ pythonpath = ["."]
 asyncio_default_fixture_loop_scope = "function"
 asyncio_mode = "auto"
 
-[tool.mypy]
-plugins = []
-ignore_missing_imports = true
-strict = true
-follow_imports = "silent"
-disable_error_code = ["empty-body"]
+[tool.ty]
+[tool.ty.rules]
+unresolved-import = "ignore"
+possibly-missing-attribute = "ignore"
+unused-ignore-comment = "ignore"
+[tool.ty.analysis]
+respect-type-ignore-comments = true
+[tool.ty.src]
 exclude = ["doc/code/", "pyrit/auxiliary_attacks/"]
-
-[[tool.mypy.overrides]]
-module = "pyrit.prompt_target.hugging_face.*"
-disallow_untyped_calls = false
 
 [tool.uv]
 constraint-dependencies = [
